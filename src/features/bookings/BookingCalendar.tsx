@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabaseClient'
+import { Identificacao } from '../auth/Identificacao'
 
 type Props = {
   isOpen: boolean
@@ -14,11 +15,16 @@ type Props = {
   slotDuration: number 
 }
 
+type Perfil = {
+  fullname: string
+  phone: string | null
+}
+
 export function BookingModal({ isOpen, onClose, onConfirm, court, sport, date, time, price, slotDuration }: Props) {
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
+  const [perfil, setPerfil] = useState<Perfil | null>(null)
+  const [carregandoPerfil, setCarregandoPerfil] = useState(true)
   const [loading, setLoading] = useState(false)
-  const [profileLoaded, setProfileLoaded] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
   const isDouble = slotDuration >= 120
 
   function getEndTime(startTime: string, durationMinutes: number) {
@@ -29,18 +35,14 @@ export function BookingModal({ isOpen, onClose, onConfirm, court, sport, date, t
   return `${String(endH).padStart(2, '0')}:${String(endM).padStart(2, '0')}`
 }
 
-  // Substitua o useEffect atual por esse
-useEffect(() => {
-  if (!isOpen) {
-    setName('')
-    setPhone('')
-    setProfileLoaded(false)
-    return
-  }
-
-  // Busca pelo id da sessão Auth
-  supabase.auth.getUser().then(async ({ data: { user } }) => {
-    if (!user) return
+  async function carregarPerfil() {
+    setCarregandoPerfil(true)
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      setPerfil(null)
+      setCarregandoPerfil(false)
+      return
+    }
 
     const { data } = await supabase
       .from('users')
@@ -48,35 +50,15 @@ useEffect(() => {
       .eq('id', user.id)
       .maybeSingle()
 
-    if (data) {
-      setName(data.fullname ?? '')
-      setPhone(data.phone ?? '')
-      setProfileLoaded(true)
-    }
-  })
-}, [isOpen])
+    setPerfil(data)
+    setCarregandoPerfil(false)
+  }
 
-useEffect(() => {
-  if (profileLoaded) return // já carregou, não precisa buscar
-  
-  const digits = phone.replace(/\D/g, '')
-  if (digits.length < 10) return
-
-  const timer = setTimeout(async () => {
-    const { data } = await supabase
-      .from('users')
-      .select('fullname, phone')
-      .eq('phone', phone.trim())
-      .maybeSingle()
-
-    if (data) {
-      setName(data.fullname ?? '')
-      setProfileLoaded(true)
-    }
-  }, 500)
-
-  return () => clearTimeout(timer)
-}, [phone, profileLoaded])
+  useEffect(() => {
+    if (!isOpen) return
+    setErro(null)
+    carregarPerfil()
+  }, [isOpen])
 
 if (!isOpen) return null
 
@@ -88,81 +70,28 @@ if (!isOpen) return null
   })
 
   async function handleConfirm() {
-  if (!name.trim() || !phone.trim()) return
-  setLoading(true)
-
-  function getFakeEmail(rawPhone: string) {
-    const digits = rawPhone.replace(/\D/g, '')
-    return `${digits}@quadra.app`
-  }
-
-  try {
-    const fakeEmail = getFakeEmail(phone)
-    const fakePassword = `quadra_${phone.replace(/\D/g, '')}`
-
-    // 1. Verifica se já existe pelo telefone
-    const { data: existingUser } = await supabase
-      .from('users')
-      .select('id')
-      .eq('phone', phone.trim())
-      .maybeSingle()
-
-    if (existingUser) {
-      // Usuário existe — faz login e confirma
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: fakeEmail,
-        password: fakePassword,
-      })
-      if (signInError) throw signInError
-
-      await supabase
-        .from('users')
-        .update({ fullname: name.trim() })
-        .eq('id', existingUser.id)
-
+    setLoading(true)
+    setErro(null)
+    try {
       await onConfirm()
-      return
+    } catch (err) {
+      console.error('Erro ao confirmar:', err)
+      setErro('Não deu para confirmar a reserva. Confira se o horário ainda está livre e tente de novo.')
+    } finally {
+      setLoading(false)
     }
-
-    // 2. Usuário novo — cria conta
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email: fakeEmail,
-      password: fakePassword,
-      options: {
-        emailRedirectTo: undefined,
-        data: {
-          fullname: name.trim(),
-          phone: phone.trim(),
-        }
-      },
-    })
-
-    if (signUpError) throw signUpError
-    if (!data.user) throw new Error('Erro ao criar conta.')
-
-    // 3. O trigger cuida do insert em public.users automaticamente
-    // Mas aguarda um momento para o trigger executar
-    await new Promise(resolve => setTimeout(resolve, 500))
-
-    await onConfirm()
-
-  } catch (err: any) {
-    console.error('Erro ao confirmar:', err.message)
-  } finally {
-    setLoading(false)
   }
-}
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
 
-      <div className="relative w-full max-w-sm bg-white rounded-2xl overflow-hidden shadow-xl">
+      <div className="relative w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-white rounded-2xl shadow-xl">
 
         {/* Header */}
         <div className="gradient-background px-6 py-4 flex items-center justify-between">
           <h2 className="text-white font-semibold text-base">Confirmar Agendamento</h2>
-          <button onClick={onClose}>
+          <button onClick={onClose} aria-label="Fechar">
             <X size={18} className="text-white/80" />
           </button>
         </div>
@@ -182,26 +111,10 @@ if (!isOpen) return null
             </div>
           </div>
 
-          {/* Inputs — desabilitados se perfil já carregado */}
-          <input
-            type="text"
-            placeholder="Digite seu nome completo"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            disabled={profileLoaded}
-            className="w-full border border-zinc-200 rounded-lg px-4 py-2.5 text-sm text-zinc-700 placeholder:text-zinc-400 outline-none focus:border-zinc-400 disabled:bg-zinc-50 disabled:text-zinc-400"
-          />
-          <input
-            type="tel"
-            placeholder="Digite seu número de telefone"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            disabled={profileLoaded}
-            className="w-full border border-zinc-200 rounded-lg px-4 py-2.5 text-sm text-zinc-700 placeholder:text-zinc-400 outline-none focus:border-zinc-400 disabled:bg-zinc-50 disabled:text-zinc-400"
-          />
-          {profileLoaded && (
-            <p className="text-xs text-zinc-400">
-              Usando perfil salvo.{' '}
+          {perfil && (
+            <p className="text-sm text-zinc-700">
+              Reserva no nome de <strong>{perfil.fullname}</strong>
+              {perfil.phone && <span className="text-zinc-500"> · {perfil.phone}</span>}
             </p>
           )}
 
@@ -236,22 +149,32 @@ if (!isOpen) return null
     )}
   </div>
 
-          {/* Botões */}
-          <div className="flex gap-3 pt-1">
-            <button
-              onClick={onClose}
-              className="flex-1 py-2.5 rounded-xl border border-red-400 text-red-500 text-sm font-semibold hover:bg-red-50 transition-colors"
-            >
-              Voltar
-            </button>
-            <button
-              onClick={handleConfirm}
-              disabled={!name.trim() || !phone.trim() || loading}
-              className="flex-1 py-2.5 rounded-xl gradient-background text-white text-sm font-semibold disabled:opacity-50 transition-opacity"
-            >
-              {loading ? 'Confirmando...' : 'Confirmar'}
-            </button>
-          </div>
+          {erro && <p role="alert" className="text-red-500 text-xs">{erro}</p>}
+
+          {!carregandoPerfil && !perfil && (
+            <div className="border-t border-zinc-200 pt-5">
+              <Identificacao onSuccess={carregarPerfil} />
+            </div>
+          )}
+
+          {/* Botões — durante o login, quem fecha é o X do topo */}
+          {perfil && (
+            <div className="flex gap-3 pt-1">
+              <button
+                onClick={onClose}
+                className="flex-1 py-2.5 rounded-xl border border-red-400 text-red-500 text-sm font-semibold hover:bg-red-50 transition-colors"
+              >
+                Voltar
+              </button>
+              <button
+                onClick={handleConfirm}
+                disabled={loading}
+                className="flex-1 py-2.5 rounded-xl gradient-background text-white text-sm font-semibold disabled:opacity-50 transition-opacity"
+              >
+                {loading ? 'Confirmando...' : 'Confirmar'}
+              </button>
+            </div>
+          )}
 
         </div>
       </div>

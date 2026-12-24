@@ -1,5 +1,6 @@
 import { Pencil } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Identificacao } from '../features/auth/Identificacao'
 import { supabase } from '../lib/supabaseClient'
 
 type Profile = {
@@ -8,163 +9,10 @@ type Profile = {
 }
 
 function AuthModal({ onSuccess }: { onSuccess: () => void }) {
-  const [step, setStep] = useState<'phone' | 'register'>('phone')
-  const [fullName, setFullName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  function getFakeEmail(rawPhone: string) {
-    const digits = rawPhone.replace(/\D/g, '')
-    return `${digits}@quadra.app`
-  }
-
-  // Passo 1 — verifica se o telefone já existe
-  async function handleCheckPhone() {
-    if (!phone) {
-      setError('Digite seu telefone.')
-      return
-    }
-
-    setLoading(true)
-    setError(null)
-
-    try {
-      const { data: existing } = await supabase
-        .from('users')
-        .select('id')
-        .eq('phone', phone)
-        .maybeSingle()
-
-      if (existing) {
-        // Telefone já cadastrado — loga direto
-        const fakePassword = `quadra_${phone.replace(/\D/g, '')}`
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: getFakeEmail(phone),
-          password: fakePassword,
-        })
-        if (signInError) throw new Error('Erro ao entrar. Tente novamente.')
-        onSuccess()
-      } else {
-        // Telefone novo — pede o nome
-        setStep('register')
-      }
-    } catch (err: any) {
-      setError(err.message ?? 'Erro ao verificar telefone.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  // Passo 2 — cadastra novo usuário
- async function handleRegister() {
-  if (!fullName) {
-    setError('Digite seu nome.')
-    return
-  }
-
-  setLoading(true)
-  setError(null)
-
-  try {
-    const fakeEmail = getFakeEmail(phone)
-    const fakePassword = `quadra_${phone.replace(/\D/g, '')}`
-
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email: fakeEmail,
-      password: fakePassword,
-      options: {
-        emailRedirectTo: undefined,
-        data: {               // <- passa os dados aqui
-          fullname: fullName,
-          phone: phone,
-        }
-      },
-    })
-
-    if (signUpError) throw signUpError
-    if (!data.user) throw new Error('Erro ao criar conta.')
-
-    // Insert manual removido — o trigger cuida disso agora
-
-    onSuccess()
-  } catch (err: any) {
-    setError(err.message ?? 'Erro ao cadastrar.')
-  } finally {
-    setLoading(false)
-  }
-}
-
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-end justify-center z-50">
-      <div className="bg-white w-full max-w-md rounded-t-3xl px-6 py-8 space-y-6">
-
-        <div>
-          <h2 className="text-xl font-bold font-montserrat text-[#181918]">
-            {step === 'phone' ? 'Identificação' : 'Qual o seu nome?'}
-          </h2>
-          <p className="text-zinc-400 text-sm mt-1">
-            {step === 'phone'
-              ? 'Digite seu telefone para entrar ou cadastrar.'
-              : 'Primeira vez aqui! Só precisamos do seu nome.'}
-          </p>
-        </div>
-
-        <div className="space-y-4">
-          {step === 'phone' && (
-            <div className="space-y-1">
-              <label className="text-xs text-zinc-500 font-medium">Telefone</label>
-              <input
-                type="tel"
-                value={phone}
-                onChange={e => setPhone(e.target.value)}
-                placeholder="(62) 99999-9999"
-                className="w-full border border-zinc-300 rounded-xl px-4 py-3 text-[#181918] text-sm bg-zinc-50 outline-none focus:border-[#204820]"
-              />
-            </div>
-          )}
-
-          {step === 'register' && (
-            <>
-              <div className="w-full border border-zinc-200 rounded-xl px-4 py-3 text-zinc-400 text-sm bg-zinc-50">
-                {phone}
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-zinc-500 font-medium">Nome completo</label>
-                <input
-                  type="text"
-                  value={fullName}
-                  onChange={e => setFullName(e.target.value)}
-                  placeholder="João da Silva"
-                  autoFocus
-                  className="w-full border border-zinc-300 rounded-xl px-4 py-3 text-[#181918] text-sm bg-zinc-50 outline-none focus:border-[#204820]"
-                />
-              </div>
-            </>
-          )}
-
-          {error && <p className="text-red-500 text-xs">{error}</p>}
-        </div>
-
-        <div className="space-y-3">
-          <button
-            onClick={step === 'phone' ? handleCheckPhone : handleRegister}
-            disabled={loading}
-            className="gradient-background text-white font-semibold w-full py-3 rounded-2xl disabled:opacity-60"
-          >
-            {loading ? 'Aguarde...' : step === 'phone' ? 'Continuar' : 'Entrar'}
-          </button>
-
-          {step === 'register' && (
-            <button
-              onClick={() => { setStep('phone'); setError(null) }}
-              className="w-full py-3 text-sm text-zinc-400 font-medium"
-            >
-              Voltar
-            </button>
-          )}
-        </div>
-
+    <div role="dialog" aria-modal="true" aria-label="Entrar ou cadastrar" className="fixed inset-0 bg-black/50 flex items-end justify-center z-50">
+      <div className="bg-white w-full max-w-md rounded-t-3xl px-6 py-8">
+        <Identificacao onSuccess={onSuccess} />
       </div>
     </div>
   )
