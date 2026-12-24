@@ -1,5 +1,6 @@
 import type { PropsWithChildren } from 'react'
 import { Navbar } from '../components/Navbar'
+import { AvisoCriarSenha } from '../features/auth/AvisoCriarSenha'
 
 export function MainLayout({ children }: PropsWithChildren) {
   return (
@@ -11,6 +12,7 @@ export function MainLayout({ children }: PropsWithChildren) {
       >
         {children}
       </main>
+      <AvisoCriarSenha />
     </div>
   )
 }
